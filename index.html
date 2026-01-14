@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>سجل المرشد التربوي - نسخة رهيبة</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Tajawal', sans-serif; background-color: #f8fafc; -webkit-tap-highlight-color: transparent; }
+        .main-container { height: calc(100vh - 160px); overflow-y: auto; padding-bottom: 100px; scroll-behavior: smooth; }
+        .field-card { @apply bg-white p-4 rounded-xl border border-slate-200 mb-3 shadow-sm transition-all; }
+        
+        /* تحسين الحقول لتكون قابلة للتمدد وتدعم أسطر متعددة */
+        .input-area { 
+            @apply w-full p-3 bg-slate-50 border border-slate-300 rounded-lg mt-1 focus:ring-2 focus:ring-emerald-500 outline-none text-sm transition-all;
+            resize: none;
+            min-height: 45px;
+            line-height: 1.6;
+        }
+
+        .nav-active { @apply border-t-4 border-emerald-600 text-emerald-700 bg-emerald-50; }
+        .bottom-nav { @apply fixed bottom-0 left-0 right-0 bg-white border-t flex overflow-x-auto shadow-2xl z-40; scrollbar-width: none; }
+        .bottom-nav::-webkit-scrollbar { display: none; }
+        .nav-btn { @apply flex-shrink-0 px-4 py-3 flex flex-col items-center gap-1 text-slate-500 font-bold transition-all; min-width: 130px; }
+        .nav-btn span:last-child { @apply text-[11px] leading-tight text-center; }
+        .section-header-styled { @apply col-span-full bg-slate-100 p-2 rounded-lg text-emerald-800 font-black text-xs mb-3 border-r-4 border-emerald-600; }
+        .record-card { @apply bg-white p-4 rounded-xl mb-3 border-r-8 border-emerald-600 shadow-md border border-slate-100; }
+        .image-preview { @apply mt-2 rounded-lg border shadow-sm max-h-48 object-cover; }
+        
+        /* أنيميشن بسيط عند الحفظ */
+        @keyframes pulse-save {
+            0% { transform: scale(1); }
+            50% { transform: scale(0.98); }
+            100% { transform: scale(1); }
+        }
+        .saving { animation: pulse-save 0.3s ease-in-out; }
+    </style>
+</head>
+<body class="text-slate-900">
+
+    <header class="bg-emerald-800 text-white p-4 sticky top-0 z-50 shadow-lg flex justify-between items-center">
+        <div>
+            <h1 class="text-sm font-black">سجل المرشد (نسخة رهيبة)</h1>
+            <p id="section-title-display" class="text-[10px] text-emerald-200">جاري التحميل...</p>
+        </div>
+        <button onclick="shareData()" class="bg-emerald-600 px-3 py-2 rounded-lg text-[11px] font-bold flex items-center gap-1 active:scale-95">
+            <span>📤</span> تصدير القسم
+        </button>
+    </header>
+
+    <main class="main-container p-4" id="appContent">
+        <div id="formContainer">
+            <h2 class="text-emerald-800 font-black text-sm mb-4 flex items-center gap-2">
+                <span id="section-icon">📝</span> إضافة بيان جديد
+            </h2>
+            <div id="fieldsLayout" class="space-y-1"></div>
+            
+            <button onclick="saveRecord()" id="saveBtn" class="w-full bg-emerald-700 text-white py-4 rounded-2xl font-black shadow-xl active:scale-95 transition-all mt-6 mb-10 flex justify-center items-center gap-2">
+                <span id="btn-icon">➕</span> <span id="btn-text">حفظ المعلومات الآن</span>
+            </button>
+        </div>
+
+        <div id="recordsView" class="mt-4">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="font-black text-slate-700 text-sm">الأرشيف المحفوظ</h3>
+                <span id="record-count" class="bg-emerald-100 text-emerald-700 px-3 py-1 rounded-full text-[10px] font-bold">0 سجل</span>
+            </div>
+            <div id="recordsList" class="space-y-4"></div>
+        </div>
+    </main>
+
+    <nav class="bottom-nav" id="mainNav"></nav>
+
+    <script>
+        const SECTIONS = [
+            { id: 1, title: "أولاً: سجل الحالة", icon: "📋" },
+            { id: 2, title: "ثانياً: مفتاح الحالة", icon: "🔑" },
+            { id: 3, title: "ثالثاً: المتفوقين", icon: "⭐" },
+            { id: 4, title: "رابعاً: المتأخرين دراسياً", icon: "📉" },
+            { id: 5, title: "خامساً: الغائبين", icon: "🚫" },
+            { id: 6, title: "سادساً: الحالة الصحية", icon: "🏥" },
+            { id: 7, title: "سابعاً: فاقدي الوالدين", icon: "🤲" },
+            { id: 8, title: "ثامناً: الإرشاد الفردي", icon: "👥" },
+            { id: 9, title: "تاسعاً: الخطة السنوية", icon: "📅" },
+            { id: 10, title: "عاشراً: الخطة اليومية", icon: "📝" },
+            { id: 11, title: "11: النشاط اليومي", icon: "⚡" },
+            { id: 12, title: "12: سجل الفعاليات", icon: "📂" }
+        ];
+
+        let currentSectionId = 1;
+        let editingId = null;
+        let currentDraft = {};
+        let records = JSON.parse(localStorage.getItem('edu_guide_db_rahieb')) || [];
+
+        const renderHeader = (text) => `<div class="section-header-styled">${text}</div>`;
+        
+        // دالة مخصصة لجعل الـ textarea يتمدد تلقائياً
+        function autoExpand(textarea) {
+            textarea.style.height = 'inherit';
+            textarea.style.height = (textarea.scrollHeight) + 'px';
+        }
+
+        const renderField = (label, key) => `
+            <div class="field-card">
+                <label class="block font-bold text-slate-600 text-[11px] mb-1">${label}</label>
+                <textarea 
+                    oninput="currentDraft['${key}'] = this.value; autoExpand(this)" 
+                    id="in-${key}" 
+                    class="input-area" 
+                    placeholder="اكتب هنا..."
+                    rows="1"
+                >${currentDraft[key] || ''}</textarea>
+            </div>`;
+        
+        const renderFileUploader = (label, key, isImage = true) => `
+            <div class="field-card">
+                <label class="block font-bold text-slate-600 text-[11px] mb-2">${label}</label>
+                <div class="flex gap-2">
+                    <button onclick="document.getElementById('file-${key}').click()" class="flex-1 bg-emerald-50 border-2 border-dashed border-emerald-200 p-3 rounded-xl text-emerald-700 text-xs font-bold flex flex-col items-center">
+                        <span>${isImage ? '📸 كاميرا / رفع صورة' : '📁 رفع ملف / مستند'}</span>
+                    </button>
+                </div>
+                <input type="file" id="file-${key}" class="hidden" accept="${isImage ? 'image/*' : '*'}" ${isImage ? 'capture="environment"' : ''} onchange="handleFile(this, '${key}')">
+                <div id="prev-${key}" class="mt-2 text-center">
+                    ${currentDraft[key] ? (isImage ? `<img src="${currentDraft[key]}" class="image-preview mx-auto">` : `<div class="text-[10px] text-emerald-600">تم إرفاق ملف ✅</div>`) : ''}
+                </div>
+            </div>`;
+
+        function handleFile(input, key) {
+            if (input.files && input.files[0]) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    currentDraft[key] = e.target.result;
+                    const isImg = e.target.result.startsWith('data:image');
+                    document.getElementById(`prev-${key}`).innerHTML = isImg ? `<img src="${e.target.result}" class="image-preview mx-auto">` : `<div class="text-[10px] text-emerald-600">تم الحفظ بنجاح ✅</div>`;
+                };
+                reader.readAsDataURL(input.files[0]);
+            }
+        }
+
+        function renderFields() {
+            const layout = document.getElementById('fieldsLayout');
+            let html = "";
+            
+            switch(currentSectionId) {
+                case 1:
+                    html = `
+                        ${renderHeader('1. معلومات الهوية')}
+                        ${renderField('رمز الطالب', 'st_code')}
+                        ${renderField('تاريخ الولادة', 'm_dob')}
+                        ${renderField('رمز ولي الأمر', 'g_code')}
+                        ${renderField('المهنة', 'job')}
+                        ${renderField('عدد أفراد الأسرة', 'fam_count')}
+                        ${renderField('عدد الإخوة', 'bro_count')}
+                        ${renderField('الترتيب بين إخوته', 'order')}
+                        ${renderField('يعيش مع (الوالدين / الوالد / الوالدة / أخرى)', 'lives_with')}
+                        ${renderHeader('2. تاريخ تسجيل الحالة')}
+                        ${renderField('مصدر الحالة (ذاتية/أسرة/مدير/معلم/مرشد/آخرون)', 'source')}
+                        ${renderHeader('3. نوع الحالة')}
+                        ${renderField('النوع (نفسية/تربوية/سوء تكيف/صحية/مادية)', 'type')}
+                        ${renderHeader('4. مراجعات الطالب')}
+                        ${renderField('تاريخ المرة الأولى', 'v1')} ${renderField('تاريخ المرة الثانية', 'v2')}
+                        ${renderField('تاريخ المرة الثالثة', 'v3')} ${renderField('تاريخ المرة الرابعة', 'v4')}
+                        ${renderHeader('5. الحالة')}
+                        ${renderField('تاريخ الحالة الأولى', 'h_date')}
+                        ${renderField('موجز عنها', 'summary')}
+                        ${renderHeader('6. البرنامج العلاجي')}
+                        ${renderField('الهدف', 'goal')}
+                        ${renderField('الإجراءات الإرشادية', 'steps')}
+                        ${renderHeader('7. ملاحظات التطوير')}
+                        ${renderField('ملاحظات المتابعة', 'notes')}
+                        ${renderField('اليوم والتاريخ', 'date_notes')}
+                        ${renderHeader('8. انتهاء الحالة')}
+                        ${renderField('تاريخ الانتهاء', 'end_date')}
+                        ${renderField('عدد الجلسات المستغرقة', 'sessions_cnt')}
+                    `; break;
+                case 2:
+                    html = `${renderField('الرمز', 'code')} ${renderField('اسم الطالب', 'name')} ${renderField('الصف والشعبة', 'class')} ${renderField('نوع الحالة', 'type')} ${renderField('تاريخ المراجعة', 'date')} ${renderField('الملاحظات', 'notes')}`;
+                    break;
+                case 3:
+                    html = `${renderField('اسم الطالب', 'name')} ${renderFileUploader('صورة الطالب', 'pic')} ${renderField('الصف والشعبة', 'class')} ${renderField('العنوان', 'address')} ${renderField('نوع التفوق والموهبة', 'type')} ${renderField('الخدمات المقدمة من المرشد', 'services')} ${renderField('التوجيه المهني الملائم', 'career')} ${renderField('المشكلات التي يعاني منها', 'probs')} ${renderField('السلوك التوافقي مع الأقران', 'behavior')} ${renderField('الإجراءات', 'actions')} ${renderField('التقويم والمتابعة', 'eval')}`;
+                    break;
+                case 4:
+                    html = `${renderField('اسم الطالب', 'name')} ${renderField('الصف والشعبة', 'class')} ${renderField('نوع التأخر', 'type')} ${renderField('سبب التأخر', 'reason')} ${renderField('الإجراءات', 'actions')} ${renderField('التقويم والمتابعة', 'eval')}`;
+                    break;
+                case 5:
+                    html = `${renderField('اسم الطالب', 'name')} ${renderField('الصف والشعبة', 'class')} ${renderField('نوع الغياب (هروب/تأخر/بعذر/بدون)', 'type')} ${renderField('سبب الغياب', 'reason')} ${renderField('الإجراءات', 'actions')} ${renderField('التقويم والمتابعة', 'eval')}`;
+                    break;
+                case 6:
+                    html = `${renderField('اسم الطالب', 'name')} ${renderFileUploader('صورة الطالب', 'pic')} ${renderField('الصف والشعبة', 'class')} ${renderField('العنوان', 'address')} ${renderField('الهاتف', 'phone')} ${renderField('نوع المرض', 'disease')} ${renderField('تأثير المرض على الطالب', 'effect')} ${renderField('الإجراءات', 'actions')} ${renderField('التقويم والمتابعة', 'eval')}`;
+                    break;
+                case 7:
+                    html = `${renderField('اسم الطالب', 'name')} ${renderFileUploader('صورة الطالب', 'pic')} ${renderField('الصف والشعبة', 'class')} ${renderField('العنوان', 'address')} ${renderField('نوع الفقدان (طلاق/وفاة/هجر/استشهاد/أخرى)', 'type')} ${renderField('يعيش مع', 'lives_with')} ${renderField('ولي الأمر', 'guardian')} ${renderField('المستوى العلمي قبل الفقدان', 'level_before')} ${renderField('المستوى العلمي بعد الفقدان', 'level_after')} ${renderField('سلوك الطالب ومواظبته', 'behavior')} ${renderField('الإجراءات', 'actions')} ${renderField('التقويم والمتابعة', 'eval')}`;
+                    break;
+                case 8:
+                    html = `${renderField('عنوان الجلسة', 'title')} ${renderField('الهدف العام', 'g_goal')} ${renderField('الأهداف الخاصة', 's_goal')} ${renderField('الأنشطة والاستراتيجيات', 'activity')} ${renderField('المستفيد من الجلسة', 'beneficiary')} ${renderField('تاريخ الجلسة', 'date')} ${renderField('التقويم والمتابعة', 'eval')}`;
+                    break;
+                case 9:
+                    html = `${renderField('أيلول', 'm9')} ${renderField('تشرين الأول', 'm10')} ${renderField('تشرين الثاني', 'm11')} ${renderField('كانون الأول', 'm12')} ${renderField('كانون الثاني', 'm1')} ${renderField('شباط', 'm2')} ${renderField('آذار', 'm3')} ${renderField('نيسان', 'm4')} ${renderField('أيار', 'm5')} ${renderFileUploader('إضافة خطة (ملف/صورة)', 'plan_file', false)}`;
+                    break;
+                case 10:
+                    html = `${renderField('اليوم', 'day')} ${renderField('التاريخ', 'date')} ${renderField('النشاط أو الموضوع', 'subject')} ${renderField('الهدف', 'goal')} ${renderField('الإجراءات', 'actions')} ${renderField('الوقت', 'time')} ${renderField('المسؤول عن التنفيذ', 'owner')}`;
+                    break;
+                case 11:
+                    html = `${renderField('اليوم', 'day')} ${renderField('التاريخ', 'date')} ${renderField('النشاط أو الموضوع', 'subject')} ${renderField('الإجراءات', 'actions')} ${renderField('الوقت', 'time')} ${renderField('المسؤول عن التنفيذ', 'owner')}`;
+                    break;
+                case 12:
+                    html = `${renderFileUploader('التقرير الفصلي (ملف)', 'rep_f')} ${renderFileUploader('البحث السنوي (ملف)', 'search_s')} ${renderFileUploader('تقارير أخرى (ملف)', 'rep_o')}`;
+                    break;
+            }
+            layout.innerHTML = html;
+            
+            // تنفيذ تمدد تلقائي لجميع الحقول عند التحميل (في حال وجود بيانات سابقة)
+            setTimeout(() => {
+                document.querySelectorAll('.input-area').forEach(el => autoExpand(el));
+            }, 100);
+        }
+
+        function loadSection(id) {
+            currentSectionId = id;
+            editingId = null;
+            currentDraft = {};
+            const section = SECTIONS.find(s => s.id === id);
+            document.getElementById('section-title-display').innerText = section.title;
+            document.getElementById('section-icon').innerText = section.icon;
+            
+            renderNav();
+            renderFields();
+            renderRecords();
+            document.getElementById('appContent').scrollTop = 0;
+            document.getElementById('btn-text').innerText = "حفظ المعلومات الآن";
+        }
+
+        function renderNav() {
+            const nav = document.getElementById('mainNav');
+            nav.innerHTML = SECTIONS.map(s => `
+                <button onclick="loadSection(${s.id})" class="nav-btn ${currentSectionId === s.id ? 'nav-active' : ''}" id="nav-btn-${s.id}">
+                    <span class="text-xl">${s.icon}</span>
+                    <span>${s.title}</span>
+                </button>
+            `).join('');
+            
+            const activeBtn = document.getElementById(`nav-btn-${currentSectionId}`);
+            if(activeBtn) activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'center' });
+        }
+
+        function saveRecord() {
+            const btn = document.getElementById('saveBtn');
+            if (Object.keys(currentDraft).length === 0) return alert("يرجى إدخال البيانات أولاً");
+            
+            btn.classList.add('saving');
+            const record = { 
+                id: editingId || Date.now(), 
+                sectionId: currentSectionId, 
+                data: { ...currentDraft }, 
+                time: new Date().toLocaleString('ar-EG') 
+            };
+            
+            if (editingId) records = records.map(r => r.id === editingId ? record : r);
+            else records.push(record);
+
+            localStorage.setItem('edu_guide_db_rahieb', JSON.stringify(records));
+            
+            setTimeout(() => {
+                btn.classList.remove('saving');
+                editingId = null; currentDraft = {};
+                renderFields(); renderRecords();
+                document.getElementById('btn-text').innerText = "حفظ المعلومات الآن";
+            }, 300);
+        }
+
+        function renderRecords() {
+            const list = document.getElementById('recordsList');
+            const filtered = records.filter(r => r.sectionId === currentSectionId).reverse();
+            document.getElementById('record-count').innerText = `${filtered.length} سجل`;
+            
+            list.innerHTML = filtered.length ? filtered.map(r => `
+                <div class="record-card">
+                    <div class="flex justify-between items-start mb-2">
+                        <div class="text-[10px] font-bold text-emerald-600">${r.time}</div>
+                        <div class="flex gap-2">
+                            <button onclick="editRecord(${r.id})" class="p-2 bg-blue-50 text-blue-600 rounded-lg">✏️</button>
+                            <button onclick="deleteRecord(${r.id})" class="p-2 bg-red-50 text-red-600 rounded-lg">🗑️</button>
+                        </div>
+                    </div>
+                    <div class="text-sm font-bold text-slate-800 border-b pb-2 mb-2 whitespace-pre-wrap">${r.data.st_code || r.data.name || r.data.title || r.data.subject || 'سجل محفوظ'}</div>
+                    <div class="text-[11px] text-slate-600 space-y-2">
+                        ${Object.entries(r.data).map(([k, v]) => 
+                            (typeof v === 'string' && !v.startsWith('data:')) ? `<div class="bg-slate-50 p-1 rounded border-r-2 border-slate-200 whitespace-pre-wrap">${v}</div>` : ''
+                        ).join('')}
+                    </div>
+                </div>
+            `).join('') : '<div class="text-center py-10 text-slate-400 text-xs italic">لا يوجد سجلات في هذا القسم حالياً</div>';
+        }
+
+        function editRecord(id) {
+            const r = records.find(x => x.id === id);
+            editingId = id; currentDraft = { ...r.data };
+            renderFields();
+            document.getElementById('appContent').scrollTop = 0;
+            document.getElementById('btn-text').innerText = "تحديث البيانات الرهيبة";
+        }
+
+        function deleteRecord(id) {
+            if (confirm("هل أنت متأكد من حذف هذا السجل الرهيب؟")) {
+                records = records.filter(r => r.id !== id);
+                localStorage.setItem('edu_guide_db_rahieb', JSON.stringify(records));
+                renderRecords();
+            }
+        }
+
+        function shareData() {
+            const filtered = records.filter(r => r.sectionId === currentSectionId);
+            if (!filtered.length) return alert("لا يوجد بيانات لتصديرها");
+            let txt = `*تقرير رهيب من سجل المرشد*\nالقسم: ${SECTIONS.find(s=>s.id === currentSectionId).title}\n\n`;
+            filtered.forEach(r => {
+                txt += `------------------\n📅 ${r.time}\n`;
+                Object.entries(r.data).forEach(([k,v]) => { 
+                    if(!v.toString().startsWith('data:')) txt += `• ${v}\n`; 
+                });
+                txt += `\n`;
+            });
+            
+            if (navigator.share) {
+                navigator.share({ title: 'سجل المرشد', text: txt });
+            } else {
+                const dummy = document.createElement("textarea");
+                document.body.appendChild(dummy);
+                dummy.value = txt;
+                dummy.select();
+                document.execCommand("copy");
+                document.body.removeChild(dummy);
+                alert("تم نسخ النص! يمكنك الآن لصقه في واتساب أو أي مكان آخر.");
+            }
+        }
+
+        window.onload = () => loadSection(1);
+    </script>
+</body>
+</html>
